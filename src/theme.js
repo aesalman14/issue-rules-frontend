@@ -1,0 +1,75 @@
+export const T = {
+  bg: "#F5F6F8",
+  surface: "#FFFFFF",
+  surfaceAlt: "#F9FAFB",
+  card: "#FFFFFF",
+  border: "#E2E5EB",
+  borderFocus: "#0066CC",
+  text: "#1A1D27",
+  textDim: "#6B7280",
+  textMuted: "#9CA3AF",
+  accent: "#0066CC",
+  accentHover: "#0052A3",
+  accentDim: "rgba(0,102,204,0.08)",
+  red: "#DC2626",
+  redDim: "rgba(220,38,38,0.08)",
+  purple: "#7C3AED",
+  purpleDim: "rgba(124,58,237,0.08)",
+  navy: "#1B2A4A",
+  green: "#059669",
+  greenDim: "rgba(5,150,105,0.08)",
+  yellow: "#D97706",
+  yellowDim: "rgba(217,119,6,0.08)",
+};
+
+export const CUSTOMERS = [
+  "GM",
+  "Ford",
+  "Honda",
+  "Toyota",
+  "Stellantis",
+  "Nissan",
+  "Subaru",
+];
+
+export const STATUSES = [
+  "Investigating",
+  "Cause Identified",
+  "C/M Implemented",
+  "Trend Watch",
+  "Closed",
+  "Cost Settlement",
+];
+
+export const OPERANDS = [
+  "Equals",
+  "Not Equals",
+  "Contains (*)",
+  "Greater Than",
+  "Less Than",
+  "Greater or Equal",
+  "Less or Equal",
+  "Between",
+  "In",
+  "Is Null",
+  "Is Not Null",
+];
+
+export const COLUMNS = [
+  "Customer",
+  "Model Year",
+  "Model",
+  "Datalink",
+  "Failure Code",
+  "Failure Code Description",
+  "Complaint Code",
+  "Claimed Part Number",
+  "Claimed Part Description",
+  "Customer Comments",
+  "Dealer Comments",
+  "Mileage",
+  "Vehicle Repair Date",
+  "Claim Total Cost",
+  "Issue ID",
+  "Claim Category",
+];
