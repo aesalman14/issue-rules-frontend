@@ -364,7 +364,7 @@ export function ConfirmDialog({ open, title, message, onConfirm, onCancel }) {
         <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>
           {title}
         </h3>
-        <p
+        <div
           style={{
             fontSize: 13,
             color: T.textDim,
@@ -373,7 +373,7 @@ export function ConfirmDialog({ open, title, message, onConfirm, onCancel }) {
           }}
         >
           {message}
-        </p>
+        </div>
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           <Btn variant="secondary" size="sm" onClick={onCancel}>
             Cancel

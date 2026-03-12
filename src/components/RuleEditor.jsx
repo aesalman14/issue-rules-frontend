@@ -44,6 +44,8 @@ const COLUMN_ALIASES = {
   "Dealer Comment Category": "Claim Category",
 };
 
+const DOMO_SYNC_DATASET_NAME = "Issue Rules Domo Sync";
+
 function toBackendColumnName(col) {
   const value = String(col || "").trim();
   if (value === "Datalink") return "Application";
@@ -54,6 +56,89 @@ function toBackendColumnName(col) {
 function toDisplayColumnName(col) {
   const value = String(col || "").trim();
   return COLUMN_ALIASES[value] || value;
+}
+
+function pickFirstPresentValue(source, keys) {
+  for (const key of keys) {
+    const value = source?.[key];
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
+      return value;
+    }
+  }
+  return null;
+}
+
+function pickFirstNumber(source, keys) {
+  const value = pickFirstPresentValue(source, keys);
+  if (value === null) return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function pluralize(count, noun) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function buildActivationSuccessMessage(result, issueId) {
+  const taggedCount = pickFirstNumber(result, [
+    "taggedClaims",
+    "tagged_claims",
+    "taggedCount",
+    "tagged_count",
+    "updatedClaims",
+    "updated_claims",
+  ]);
+  const skippedCount = pickFirstNumber(result, [
+    "skippedClaims",
+    "skipped_claims",
+    "skippedExistingIssueIdClaims",
+    "skipped_existing_issue_id_claims",
+    "existingIssueIdClaimsSkipped",
+    "existing_issue_id_claims_skipped",
+  ]);
+  const syncedCount = pickFirstNumber(result, [
+    "domoSyncRows",
+    "domo_sync_rows",
+    "domoRows",
+    "domo_rows",
+    "trimmedClaimsCount",
+    "trimmed_claims_count",
+  ]);
+  const datasetName =
+    pickFirstPresentValue(result, [
+      "domoDatasetName",
+      "domo_dataset_name",
+      "datasetName",
+      "dataset_name",
+    ]) || DOMO_SYNC_DATASET_NAME;
+
+  const messages = ["Issue activated."];
+
+  if (taggedCount !== null) {
+    messages.push(
+      `${pluralize(taggedCount, "claim")} ${taggedCount === 1 ? "was" : "were"} tagged with Issue ID ${issueId}.`
+    );
+  } else {
+    messages.push(`Matching claims with an empty or null Issue ID were tagged with Issue ID ${issueId}.`);
+  }
+
+  if (skippedCount !== null) {
+    messages.push(
+      `${pluralize(skippedCount, "claim")} with an existing Issue ID ${skippedCount === 1 ? "was" : "were"} skipped.`
+    );
+  } else {
+    messages.push("Claims that already have an Issue ID were not overwritten.");
+  }
+
+  if (syncedCount !== null) {
+    messages.push(
+      `${pluralize(syncedCount, "trimmed row")} ${syncedCount === 1 ? "was" : "were"} prepared for DOMO dataset ${datasetName}.`
+    );
+  } else {
+    messages.push(`The trimmed claims table is ready to sync to DOMO dataset ${datasetName}.`);
+  }
+
+  return messages.join(" ");
 }
 
 const VALUELESS_OPERANDS = new Set(["IS NULL", "IS NOT NULL"]);
@@ -767,7 +852,8 @@ function ValueDropdown({ column, operand, value, onChange, placeholder = "value"
 }
 
 export default function RuleEditor({ issue, onBack, showToast }) {
-  const issueId = issue?.["Issue ID"];
+  const [issueRecord, setIssueRecord] = useState(issue || null);
+  const issueId = issueRecord?.["Issue ID"] || issue?.["Issue ID"];
   const [rules, setRules] = useState([]);
   const [hasUnsavedRuleChanges, setHasUnsavedRuleChanges] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -812,6 +898,11 @@ export default function RuleEditor({ issue, onBack, showToast }) {
   const saveDisabled = saving || hasValidationErrors;
   const previewDisabled = previewing || rules.length === 0 || hasUnsavedRuleChanges || hasValidationErrors;
   const activateDisabled = activating || rules.length === 0 || hasUnsavedRuleChanges || hasValidationErrors;
+
+  useEffect(() => {
+    setIssueRecord(issue || null);
+    setSelectedDnPartId(issue?.["DN Part ID"] || "");
+  }, [issue]);
 
   useEffect(() => {
     setValidationErrors(localValidation.errors);
@@ -1083,8 +1174,12 @@ export default function RuleEditor({ issue, onBack, showToast }) {
     try {
       setActivating(true);
       setConfirmActivate(false);
-      await api.activate(issueId);
-      showToast("Issue activated! Claims tagged.", "success");
+      const result = await api.activate(issueId);
+      setIssueRecord((prev) => ({
+        ...(prev || issue || {}),
+        Activated: "Yes",
+      }));
+      showToast(buildActivationSuccessMessage(result, issueId), "success");
     } catch (err) {
       showToast(err.message, "error");
     } finally {
@@ -1098,7 +1193,7 @@ export default function RuleEditor({ issue, onBack, showToast }) {
     if (!result.valid) return;
 
     try {
-      const dnPartId = selectedDnPartId || issue?.["DN Part ID"] || "";
+      const dnPartId = selectedDnPartId || issueRecord?.["DN Part ID"] || issue?.["DN Part ID"] || "";
       if (!dnPartId) {
         showToast("Select a Product Description before generating SQL", "warn");
         return;
@@ -1108,7 +1203,7 @@ export default function RuleEditor({ issue, onBack, showToast }) {
 
       const data = await api.getSqlCodeAdHoc({
         dn_part_id: dnPartId,
-        customer: issue?.Customer || "",
+        customer: issueRecord?.Customer || issue?.Customer || "",
         rules: payload,
       });
       setSqlCode(data.sql_code || "No SQL generated");
@@ -1141,7 +1236,19 @@ export default function RuleEditor({ issue, onBack, showToast }) {
       <ConfirmDialog
         open={confirmActivate}
         title="Activate Issue"
-        message={`This will run the rule logic against the claims database and tag matching claims with Issue ID ${issueId}. Continue?`}
+        message={(
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div>
+              This will run the rule logic against the claims database and tag matching claims with Issue ID {issueId}.
+            </div>
+            <div>
+              Only claims where Issue ID is empty or null will be updated. Claims that already have an Issue ID will be skipped and left unchanged.
+            </div>
+            <div>
+              After tagging, the app will push the trimmed claims table to the DOMO dataset <strong>{DOMO_SYNC_DATASET_NAME}</strong>.
+            </div>
+          </div>
+        )}
         onConfirm={handleActivate}
         onCancel={() => setConfirmActivate(false)}
       />
@@ -1176,12 +1283,12 @@ export default function RuleEditor({ issue, onBack, showToast }) {
           <tbody>
             <tr style={{ borderBottom: `1px solid ${DK.border}` }}>
               <td style={summaryTdStyle}>{issueId}</td>
-              <td style={summaryTdStyle}>{issue?.Subject || "-"}</td>
+              <td style={summaryTdStyle}>{issueRecord?.Subject || issue?.Subject || "-"}</td>
               <td style={summaryTdStyle}>
                 <span style={{
                   background: "#4A4A4A", color: DK.text,
                   padding: "3px 10px", borderRadius: 4, fontSize: 12, fontWeight: 600,
-                }}>{issue?.Customer || "-"}</span>
+                }}>{issueRecord?.Customer || issue?.Customer || "-"}</span>
               </td>
               <td style={{ ...summaryTdStyle, position: "relative" }}>
                 <CommodityDropdown
@@ -1190,17 +1297,23 @@ export default function RuleEditor({ issue, onBack, showToast }) {
                   onChange={(val) => {
                     setSelectedDnPartId(val);
                     api.updateIssue(issueId, { dn_part_id: val })
-                      .then(() => showToast("Product Description updated", "success"))
+                      .then(() => {
+                        setIssueRecord((prev) => ({
+                          ...(prev || issue || {}),
+                          "DN Part ID": val,
+                        }));
+                        showToast("Product Description updated", "success");
+                      })
                       .catch((err) => showToast(err.message, "error"));
                   }}
                 />
               </td>
               <td style={summaryTdStyle}>
                 <span style={{
-                  background: issue?.Activated === "Yes" ? "#065F46" : "#4A4A4A",
-                  color: issue?.Activated === "Yes" ? "#6EE7B7" : DK.text,
+                  background: (issueRecord?.Activated || issue?.Activated) === "Yes" ? "#065F46" : "#4A4A4A",
+                  color: (issueRecord?.Activated || issue?.Activated) === "Yes" ? "#6EE7B7" : DK.text,
                   padding: "3px 10px", borderRadius: 4, fontSize: 12, fontWeight: 600,
-                }}>{issue?.Activated || "No"}</span>
+                }}>{issueRecord?.Activated || issue?.Activated || "No"}</span>
               </td>
               <td style={{ ...summaryTdStyle, textAlign: "center" }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center" }}>
@@ -1225,7 +1338,7 @@ export default function RuleEditor({ issue, onBack, showToast }) {
                       opacity: activateDisabled ? 0.5 : 1,
                     }}
                     >
-                    Activate Rule
+                    {activating ? "Activating..." : "Activate Rule"}
                   </button>
                   </div>
                   {hasUnsavedRuleChanges && (

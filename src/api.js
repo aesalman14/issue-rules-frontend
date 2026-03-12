@@ -65,10 +65,10 @@ export const api = {
     request(`/issues/${issueId}/preview?limit=${limit}`),
   previewAdHoc: (body) =>
     request("/preview", { method: "POST", body: JSON.stringify(body) }),
-  activate: (issueId) =>
+  activate: (issueId, options = {}) =>
     request(`/issues/${issueId}/run`, {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify(options),
     }),
   deactivate: (issueId) =>
     request(`/issues/${issueId}/deactivate`, { method: "POST" }),
